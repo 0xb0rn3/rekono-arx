@@ -54,9 +54,9 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           target="${{ matrix.target }}"
           install -Dm755 target/release/rekono "dist/rekono-${version}-${target}"
-          tar -C dist -czf "dist/rekono-${version}-${target}.tar.gz" "rekono-${version}-${target}"
           (
             cd dist
+            tar -czf "rekono-${version}-${target}.tar.gz" "rekono-${version}-${target}"
             sha256sum "rekono-${version}-${target}" "rekono-${version}-${target}.tar.gz" > "SHA256SUMS-${target}"
           )
 
