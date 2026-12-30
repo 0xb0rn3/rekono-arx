@@ -20,6 +20,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Cargo outputs
         uses: Swatinem/rust-cache@v2
+      - name: Check installer syntax
+        run: bash -n install.sh
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run tests

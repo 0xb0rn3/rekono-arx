@@ -52,13 +52,18 @@ The resulting executable is target/release/rekono. For a local system-wide insta
 
     sudo install -Dm755 target/release/rekono /usr/local/bin/rekono
 
-The intended Arx community install target is:
+The Arx community registry target is:
 
     arx pub install rekono
 
-The registry entry is submitted separately to
-[arx-pub-db](https://github.com/thearxos/arx-pub-db) and becomes installable through Arx once
-the registry maintainers accept it. Until then, build from this repository using the commands above.
+The registry checks out the exact source commit recorded in `community.db` and runs this
+repository's `install.sh`. The installer downloads the matching precompiled binary for
+x86_64 or aarch64 and verifies its pinned SHA-256 before installing it. The registry's
+`verify` commit must include the installer; after a registry pin update is merged and its
+index is refreshed, the command above installs the published binary without requiring Cargo.
+Until that pin update is available, install directly with:
+
+    ./install.sh --user
 
 ## Precompiled binaries
 
