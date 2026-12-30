@@ -60,7 +60,31 @@ The registry entry is submitted separately to
 [arx-pub-db](https://github.com/thearxos/arx-pub-db) and becomes installable through Arx once
 the registry maintainers accept it. Until then, build from this repository using the commands above.
 
-## Commands
+## Precompiled binaries
+
+Tagged releases publish ready-to-run Linux binaries on the GitHub Releases page:
+
+[Download the latest Rekono-Arx release](https://github.com/0xb0rn3/rekono-arx/releases/latest)
+
+Each release currently provides:
+- `x86_64-unknown-linux-gnu` for 64-bit Intel/AMD Linux systems.
+- `aarch64-unknown-linux-gnu` for 64-bit ARM Linux systems.
+
+Each architecture has a standalone `rekono` executable and a `.tar.gz` archive. A combined
+`SHA256SUMS` file is attached to every release so downloads can be verified:
+
+    sha256sum -c SHA256SUMS
+
+The binary is precompiled, but it still requires Git, Docker Engine, and the Docker Compose
+plugin to clone and run the upstream Rekono services. It does not bundle the upstream application
+or container images.
+
+To publish a new binary release, push a version tag that exactly matches the Cargo package
+version. For example, after setting `version = "0.1.0"` in `Cargo.toml`, create and push
+`v0.1.0`. GitHub Actions builds both architectures, checks the executable starts and prints
+its help, packages the binaries, generates SHA-256 checksums, and publishes a GitHub Release.
+The pipeline does not publish automatically from unreviewed upstream sync PRs.
+
 
     rekono install              # clone upstream and verify the pinned commit
     rekono up                   # start the stack (default: 5 execution workers)
