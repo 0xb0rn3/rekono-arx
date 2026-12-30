@@ -2,7 +2,7 @@
 name = "rekono-arx"
 version = "0.1.0"
 edition = "2021"
-description = "arx-pub-db buildable source for `arx pub install rekono`: clones a pinned, verified commit of pablosnt/rekono and drives its docker compose stack"
+description = "Arch Linux and ArxOS integration for the official Rekono security testing toolkit"
 license = "MIT"
 repository = "https://github.com/0xb0rn3/rekono-arx"
 
@@ -12,11 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0"
-# Capped at 4.4.x: clap_lex in later clap lines requires the edition2024 Cargo feature,
-# which needs a newer toolchain than some build environments may have. Cargo.lock pins
-# the exact tested graph; bump this deliberately (with `cargo update -p clap`) if you
-# confirm your build environment supports edition2024.
-clap = { version = "4.4", features = ["derive"] }
+# Capped at 4.4.x for compatibility with older Arch-family build environments.
+# Cargo.lock pins the exact tested dependency graph; upgrade deliberately after checking
+# the minimum Rust toolchain supported by target distributions.
+clap = { version = "~4.4", features = ["derive"] }
 env_logger = "0.10"
 log = "0.4"
 wait-timeout = "0.2"

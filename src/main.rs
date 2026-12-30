@@ -1,21 +1,11 @@
-//! rekono-arx: the arx-pub-db buildable source behind `arx pub install rekono`.
+//! rekono-arx: Arch Linux and ArxOS integration for the official Rekono toolkit.
 //!
-//! This crate itself does nothing security-sensitive beyond cloning a pinned commit and
-//! shelling out to `docker compose`. All actual pentesting logic lives upstream at
-//! https://github.com/pablosnt/rekono (GPL-3.0, Pablo Santiago Lopez). This wrapper exists
-//! so the arx package manager has a Rust source it can build, and so the resulting `rekono`
-//! binary can install/launch/tear down that upstream stack from a verified revision.
+//! The upstream Rekono application remains at https://github.com/pablosnt/rekono.
+//! This Rust CLI provides an Arch-family packaging/integration layer: it clones the
+//! reviewed upstream revision, verifies the exact commit, and manages its Docker Compose
+//! stack. The binary and Arx community package target are both named "rekono".
 //!
-//! Usage:
-//!     rekono install            # clone the pinned commit, verify it checked out exactly
-//!     rekono up                 # docker compose up -d (first run pulls images; builds the stack)
-//!     rekono status             # docker compose ps
-//!     rekono logs [service]     # docker compose logs -f [service]
-//!     rekono down               # docker compose stop
-//!     rekono verify             # re-check the clone still matches the pinned commit
-//!     rekono uninstall [--purge]  # docker compose down [-v] and delete the clone
-//!
-//! Requirements: git, Docker with the Compose plugin, and a running Docker daemon.
+//! Requirements: git, Docker Engine with the Compose plugin, and a running daemon.
 
 mod compose;
 mod config;
@@ -33,7 +23,7 @@ use log::LevelFilter;
 #[command(
     name = "rekono",
     version,
-    about = "Build and launch Rekono (pablosnt/rekono) from a pinned, verified source commit",
+    about = "Run the official Rekono toolkit on Arch Linux and ArxOS",
     long_about = None
 )]
 struct Cli {
@@ -41,12 +31,12 @@ struct Cli {
     #[arg(short, long, global = true)]
     verbose: bool,
 
-    /// Timeout, in seconds, for subprocess calls that aren't expected to stream output
+    /// Timeout, in seconds, for subprocess calls that are not expected to stream output
     /// (clone, checkout, compose up/down). First-run image pulls can be slow.
     #[arg(long, global = true, default_value_t = 1800)]
     timeout: u64,
 
-    /// Where the pinned rekono source lives. Defaults to
+    /// Where the pinned upstream source lives. Defaults to
     /// $XDG_DATA_HOME/rekono-arx/rekono (or ~/.local/share/rekono-arx/rekono).
     #[arg(long, global = true)]
     dest: Option<PathBuf>,
@@ -57,33 +47,33 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Clone the pinned rekono commit and verify it checked out exactly (fail-closed)
+    /// Clone the pinned upstream Rekono commit and verify it checked out exactly
     Install {
         /// Override the pinned commit. For local testing only; this breaks the
-        /// arx-pub-db "verify" guarantee and should never be used for the published entry.
+        /// registry source-pin guarantee and should not be used for the published package.
         #[arg(long)]
         commit: Option<String>,
     },
-    /// Build (pull images on first run) and start the rekono stack
+    /// Start the upstream Rekono stack using Docker Compose
     Up {
-        /// executions-worker replica count, matching rekono's own Quick Start guidance
+        /// Execution worker replica count, matching upstream Quick Start guidance
         #[arg(long, default_value_t = 5)]
         workers: u32,
     },
-    /// Stop the rekono containers without removing them or their data
+    /// Stop the Rekono containers without removing them or their persistent data
     Down,
-    /// Show container status for the rekono stack (`docker compose ps`)
+    /// Show container status for the upstream Rekono stack
     Status,
-    /// Stream logs from the rekono stack, optionally for a single service
+    /// Follow logs from the upstream stack, optionally for one service
     Logs {
         /// Compose service name, e.g. backend, frontend, executions-worker
         service: Option<String>,
     },
-    /// Re-check that the cloned source still matches the pinned commit
+    /// Re-check that the local checkout still matches the pinned upstream commit
     Verify,
-    /// Stop the stack and delete the cloned source
+    /// Stop the stack and delete the local upstream checkout
     Uninstall {
-        /// Also remove docker volumes (database, nginx TLS material, wordlists, ...)
+        /// Also remove Docker volumes (database, nginx TLS material, wordlists, ...)
         #[arg(long)]
         purge: bool,
     },
@@ -119,7 +109,7 @@ fn run(cli: Cli) -> Result<()> {
             let pin = commit.as_deref().unwrap_or(config::REKONO_PINNED_COMMIT);
             repo::clone_and_pin(config::REKONO_REPO_URL, pin, &dest, timeout)?;
             log::info!(
-                "installed rekono {} at {} -- run `rekono up` next",
+                "installed upstream Rekono {} at {} -- run rekono up next",
                 config::REKONO_PINNED_TAG,
                 dest.display()
             );
@@ -132,7 +122,7 @@ fn run(cli: Cli) -> Result<()> {
                 "Install Docker with the Compose plugin and make sure the daemon is running.",
             )?;
             compose::up(&dest, *workers, timeout)?;
-            log::info!("rekono is starting -- check `rekono status` or `rekono logs`");
+            log::info!("Rekono is starting -- check rekono status or rekono logs");
             Ok(())
         }
         Command::Down => compose::down(&dest, timeout),
