@@ -23,7 +23,7 @@ echo "Saved pre-migration database backup: $BACKUP"
 
 # Retain the five newest successful snapshots.
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'pre-migration-*.dump' \
-  -printf '%T@ %p\\n' | sort -nr | sed -n '6,\$s/^[^ ]* //' | while IFS= read -r old; do
+  -printf '%T@ %p\n' | sort -nr | sed -n '6,$s/^[^ ]* //' | while IFS= read -r old; do
     [ -n "$old" ] && rm -f -- "$old"
   done
 
