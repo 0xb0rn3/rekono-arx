@@ -94,7 +94,7 @@ fn run_privileged(program: &str, args: &[&str]) -> Result<()> {
 
 fn start(open: bool) -> Result<()> {
     println!("Starting Rekono. First startup may take several minutes while Python dependencies, database migrations and tool metadata are initialized.");
-    run_privileged("systemctl", &["start", "--wait", TARGET])?;
+    run_privileged("systemctl", &["start", TARGET])?;
     println!("Rekono services started.");
     println!("Web interface: {URL}");
     if std::path::Path::new(CREDENTIALS).is_file() {
