@@ -113,6 +113,7 @@ jobs:
           docker exec rekono-arch-ci /usr/bin/rekono status
           test "$(docker exec rekono-arch-ci stat -c '%a' /var/lib/rekono/initial-admin.txt)" = "600"
           docker exec rekono-arch-ci runuser -u rekono -- test -r /var/lib/rekono/initial-admin.txt
+          docker exec rekono-arch-ci sh -c 'set -eu; backup=$(find /var/lib/rekono/backups -maxdepth 1 -type f -name "pre-migration-*.dump" -print -quit); test -n "$backup"; test "$(stat -c "%a" "$backup")" = "600"'
           docker exec rekono-arch-ci /usr/bin/rekono stop
 
       - name: Print systemd diagnostics if the integration test fails
