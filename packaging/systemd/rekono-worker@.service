@@ -1,0 +1,20 @@
+[Unit]
+Description=Rekono %i queue worker
+Requires=rekono-initializer.service rekono-valkey.service
+After=rekono-initializer.service rekono-valkey.service
+PartOf=rekono.target
+
+[Service]
+Type=exec
+User=rekono
+Group=rekono
+WorkingDirectory=/usr/share/rekono/backend
+EnvironmentFile=/etc/rekono/rekono.conf
+EnvironmentFile=-/var/lib/rekono/secret.env
+ExecStart=/usr/lib/rekono/rekono-worker %i
+Restart=on-failure
+RestartSec=5
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/rekono /var/log/rekono /var/cache/rekono /run/rekono /etc/rekono

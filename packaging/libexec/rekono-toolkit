@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+cd /usr/share/rekono/backend
+"$UV" run --no-dev manage.py remove_deprecated_steps
+"$UV" run --no-dev manage.py update_wordlists_size
+"$UV" run --no-dev manage.py update_tools_status

@@ -1,118 +1,58 @@
 #!/usr/bin/env bash
-# Install the reviewed, precompiled Rekono-Arx launcher.
-# The release version and per-architecture SHA-256 values are pinned in this script.
+# One-command installer for ArxOS and manual Arch source builds.
+# Root mode provisions declared dependencies, builds as a temporary unprivileged account,
+# then installs the generated package through pacman.
 set -Eeuo pipefail
 
-VERSION="0.1.0"
-BASE_URL="https://github.com/0xb0rn3/rekono-arx/releases/download/v${VERSION}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)"
 
-usage() {
-  cat <<'USAGE'
-Usage: ./install.sh [--user | --system]
-
-  --user    Install to ~/.local/bin/rekono (no privilege escalation).
-  --system  Install to /usr/local/bin/rekono (uses sudo when needed).
-  --help    Show this help.
-
-With no option, regular users get a user-local install and root gets a system install.
-USAGE
-}
-
-MODE="auto"
-while (($#)); do
-  case "$1" in
-    --user) MODE="user" ;;
-    --system) MODE="system" ;;
-    --help|-h) usage; exit 0 ;;
-    *) echo "rekono: unknown option: $1" >&2; usage >&2; exit 2 ;;
-  esac
-  shift
-done
-
-case "$(uname -m)" in
-  x86_64)
-    ASSET="rekono-${VERSION}-x86_64-unknown-linux-gnu"
-    SHA256="aba0109d37369bd7f5761131dd4577e256ff3c427bfb254b296a011b61da107e"
-    ;;
-  aarch64|arm64)
-    ASSET="rekono-${VERSION}-aarch64-unknown-linux-gnu"
-    SHA256="c4acc8eb84cde9dc93e0da96ccabe01bd7826833b4baf2355f78e0ef4b31fc6f"
-    ;;
-  *)
-    echo "rekono: no precompiled v${VERSION} binary for architecture $(uname -m)." >&2
-    echo "Supported architectures: x86_64 and aarch64." >&2
-    exit 1
-    ;;
-esac
-
-for tool in curl sha256sum install; do
-  command -v "$tool" >/dev/null 2>&1 || {
-    echo "rekono: required installer utility '$tool' is missing." >&2
+if (( EUID == 0 )); then
+  command -v pacman >/dev/null 2>&1 || {
+    echo "This installer requires Arch Linux or an Arch-based system with pacman." >&2
     exit 1
   }
-done
 
-if [[ "$MODE" == "auto" ]]; then
-  if [[ "$(id -u)" -eq 0 ]]; then MODE="system"; else MODE="user"; fi
-fi
+  pacman -S --needed --noconfirm \
+    base-devel cargo git npm sudo \
+    curl file iproute2 nginx nodejs openssl postgresql valkey uv xdg-utils
 
-case "$MODE" in
-  user)
-    [[ -n "${HOME:-}" && "$HOME" != "/" ]] || {
-      echo "rekono: HOME is not set to a usable user directory." >&2
-      exit 1
-    }
-    DEST="$HOME/.local/bin/rekono"
-    ;;
-  system)
-    DEST="/usr/local/bin/rekono"
-    if [[ "$(id -u)" -ne 0 ]]; then
-      command -v sudo >/dev/null 2>&1 || {
-        echo "rekono: system install requires sudo or root." >&2
-        exit 1
-      }
-      sudo -v
-    fi
-    ;;
-esac
+  BUILD_ROOT="$(mktemp -d /var/tmp/rekono-build.XXXXXX)"
+  BUILD_HOME="$(mktemp -d /var/tmp/rekono-builder-home.XXXXXX)"
+  BUILD_USER="rekono-builder-$$"
+  cleanup() {
+    userdel --remove "$BUILD_USER" >/dev/null 2>&1 || true
+    rm -rf -- "$BUILD_ROOT" "$BUILD_HOME"
+  }
+  trap cleanup EXIT
 
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
-BINARY="$TMP_DIR/rekono"
+  useradd --system --no-create-home --home-dir "$BUILD_HOME" --shell /usr/bin/nologin "$BUILD_USER"
+  cp -a "$SCRIPT_DIR/." "$BUILD_ROOT/"
+  chown -R "$BUILD_USER:$BUILD_USER" "$BUILD_ROOT" "$BUILD_HOME"
 
-echo "rekono: downloading v${VERSION} for $(uname -m)"
-curl --fail --silent --show-error --location \
-  --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors \
-  --output "$BINARY" "${BASE_URL}/${ASSET}"
+  echo "Building the pinned Rekono source as an unprivileged temporary user."
+  runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" CARGO_HOME="$BUILD_HOME/.cargo" \
+    bash -lc "cd '$BUILD_ROOT' && makepkg --nodeps --cleanbuild --noconfirm"
 
-echo "rekono: verifying pinned SHA-256"
-printf '%s  %s\n' "$SHA256" "$BINARY" | sha256sum --check --status || {
-  echo "rekono: checksum mismatch; refusing to install." >&2
-  exit 1
-}
+  package="$(find "$BUILD_ROOT" -maxdepth 1 -type f -name 'rekono-*.pkg.tar.zst' -print -quit)"
+  test -n "$package" || {
+    echo "makepkg completed without producing a Rekono package." >&2
+    exit 1
+  }
 
-chmod 755 "$BINARY"
-"$BINARY" --help >/dev/null
-
-if [[ "$MODE" == "system" && "$(id -u)" -ne 0 ]]; then
-  sudo install -Dm755 "$BINARY" "$DEST"
-else
-  install -Dm755 "$BINARY" "$DEST"
-fi
-
-echo "rekono: installed to $DEST"
-for dependency in git docker; do
-  if ! command -v "$dependency" >/dev/null 2>&1; then
-    echo "rekono: note: '$dependency' is required at runtime but was not found." >&2
+  artifact_dir="$(printenv REKONO_ARTIFACT_DIR 2>/dev/null || true)"
+  if [[ -n "$artifact_dir" ]]; then
+    install -Dm644 "$package" "$artifact_dir/$(basename "$package")"
   fi
-done
-if command -v docker >/dev/null 2>&1 && ! docker compose version >/dev/null 2>&1; then
-  echo "rekono: note: the Docker Compose plugin ('docker compose') is required at runtime." >&2
+  pacman -U --noconfirm "$package"
+  systemd-sysusers /usr/lib/sysusers.d/rekono.conf
+  systemd-tmpfiles --create /usr/lib/tmpfiles.d/rekono.conf
+  systemctl daemon-reload
+  echo "Rekono was installed. Start it with: rekono"
+  echo "Local web interface: https://127.0.0.1:26443"
+else
+  command -v makepkg >/dev/null 2>&1 || {
+    echo "makepkg is missing. Install the Arch base-devel group first." >&2
+    exit 1
+  }
+  exec makepkg --syncdeps --install --cleanbuild --noconfirm
 fi
-if [[ "$MODE" == "user" ]]; then
-  case ":$PATH:" in
-    *":$HOME/.local/bin:"*) ;;
-    *) echo "Add ~/.local/bin to PATH to run 'rekono' from any directory." ;;
-  esac
-fi
-echo "Run 'rekono --help' to get started."

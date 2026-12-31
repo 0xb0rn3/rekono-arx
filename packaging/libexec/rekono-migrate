@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+/usr/lib/rekono/rekono-database-check
+cd /usr/share/rekono/backend
+"$UV" run --no-dev manage.py rename_1_x_apps
+"$UV" run --no-dev manage.py migrate
+"$UV" run --no-dev manage.py remove_stale_contenttypes --no-input
+"$UV" run --no-dev manage.py migrate_1_x_config

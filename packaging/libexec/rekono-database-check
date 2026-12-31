@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd /usr/share/rekono/backend
+"$UV" run --no-dev manage.py shell -c 'from django.db import connection; connection.ensure_connection()'

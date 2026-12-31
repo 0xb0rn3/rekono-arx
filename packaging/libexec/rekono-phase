@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+phase="$1"
+shift
+progress=/run/rekono/progress
+"$@"
+printf '%s\n' "$phase" >> "$progress"

@@ -1,171 +1,152 @@
 # Rekono for Arch Linux and ArxOS
 
-**Rekono-Arx** is a downstream Arch-family port and packaging integration for the official
-[Rekono](https://github.com/pablosnt/rekono) security testing and pentest-automation toolkit.
-It makes the upstream toolkit accessible to **ArxOS users and other Arch Linux users** through
-a Rust build and the Arx community package registry.
+**rekono-arx** is the native Arch Linux and ArxOS packaging port of the official
+[Rekono](https://github.com/pablosnt/rekono) security assessment platform. The installed package
+and command are named **rekono**.
 
-This is a port/integration of the official Rekono project for the Arch ecosystem. It is not a
-new upstream Rekono implementation, and it does not rewrite the upstream application in Rust.
-The original Rekono services are fetched from a pinned upstream source revision and run using
-Docker Compose. The Rust program here is the Arch/ArxOS integration layer for installing,
-verifying, and managing that upstream stack.
+This port follows the native deployment introduced by Kali's Rekono 2.0.0 package. It builds the
+official backend, Nuxt frontend and email templates from a pinned upstream commit, then installs
+a systemd-managed application stack. It does **not** use Docker Compose for a clean install.
 
 ## Why the name rekono-arx?
 
-The **rekono-arx** repository and Cargo package name distinguish this downstream Arch/ArxOS
-port from the official upstream **Rekono** repository. The suffix identifies the community
-packaging and integration maintained for ArxOS and compatible Arch distributions.
+The repository name distinguishes this Arch/ArxOS packaging work from the official upstream
+Rekono project. The package and executable keep the short upstream name, so users launch it with
+the rekono command.
 
-The installed executable and Arx community package target are intentionally named **rekono**.
-Users run the familiar command: rekono --help
+## Install
 
-## Who is it for?
+### ArxOS
 
-- **ArxOS users** who want Rekono available through the Arx community package registry.
-- **Arch Linux users** who want to build the integration from source and run the official
-  Rekono stack on their system.
-- Maintainers who want an auditable, commit-pinned integration rather than a moving branch.
-
-## How it works
-
-1. Arx builds this repository as a Rust package. The resulting executable is named rekono.
-2. rekono install clones the official upstream repository and checks out the reviewed commit.
-3. The launcher verifies that the checkout HEAD exactly matches the configured pin. A mismatch
-   is an error; it will not silently run another source revision.
-4. rekono up, status, logs, and down manage the upstream Docker Compose stack from the upstream
-   checkout directory.
-
-No Rekono application source is copied into this repository. The upstream project remains the
-source of the actual toolkit.
-
-## Build on Arch Linux or ArxOS
-
-Install Rust/Cargo, Git, Docker Engine, and the Docker Compose plugin using your distribution's
-package-management method. Ensure the Docker daemon is running before starting the stack.
-
-    git clone https://github.com/0xb0rn3/rekono-arx.git
-    cd rekono-arx
-    cargo build --release --locked
-
-The resulting executable is target/release/rekono. For a local system-wide installation:
-
-    sudo install -Dm755 target/release/rekono /usr/local/bin/rekono
-
-The Arx community registry target is:
+Install through the Arx community registry:
 
     arx pub install rekono
 
-The registry checks out the exact source commit recorded in `community.db` and runs this
-repository's `install.sh`. The installer downloads the matching precompiled binary for
-x86_64 or aarch64 and verifies its pinned SHA-256 before installing it. The registry's
-`verify` commit must include the installer; after a registry pin update is merged and its
-index is refreshed, the command above installs the published binary without requiring Cargo.
-Until that pin update is available, install directly with:
+The registry uses this repository's root installer. In root mode, it provisions the declared
+runtime and build packages with pacman, creates a temporary unprivileged build account, builds the
+pinned application package, installs it and applies the systemd user/runtime configuration. The
+temporary builder account is removed at the end. Users do not separately install Docker, Compose,
+PostgreSQL, Valkey, Node.js, Nginx or the Python runtime.
 
-    ./install.sh --user
+### Arch Linux
 
-## Precompiled binaries
+Install the Arch build tools once, then build and install this repository:
 
-Tagged releases publish ready-to-run Linux binaries on the GitHub Releases page:
+    sudo pacman -S --needed base-devel git
+    git clone https://github.com/0xb0rn3/rekono-arx.git
+    cd rekono-arx
+    ./install.sh
 
-[Download the latest Rekono-Arx release](https://github.com/0xb0rn3/rekono-arx/releases/latest)
+The helper runs makepkg as the current user. makepkg installs the declared dependencies through
+pacman and builds the native application package. Do not run makepkg as root.
 
-Each release currently provides:
-- `x86_64-unknown-linux-gnu` for 64-bit Intel/AMD Linux systems.
-- `aarch64-unknown-linux-gnu` for 64-bit ARM Linux systems.
+The package uses the same PKGBUILD planned for an AUR submission. .SRCINFO is committed and
+checked against makepkg --printsrcinfo in the Arch CI job.
 
-Each architecture has a standalone `rekono` executable and a `.tar.gz` archive. A combined
-`SHA256SUMS` file is attached to every release so downloads can be verified:
+## Start and manage Rekono
 
-    sha256sum -c SHA256SUMS
+The stack is intentionally not enabled at boot. Run:
 
-The binary is precompiled, but it still requires Git, Docker Engine, and the Docker Compose
-plugin to clone and run the upstream Rekono services. It does not bundle the upstream application
-or container images.
+    rekono
 
-To publish a new binary release, push a version tag that exactly matches the Cargo package
-version. For example, after setting `version = "0.1.0"` in `Cargo.toml`, create and push
-`v0.1.0`. GitHub Actions builds both architectures, checks the executable starts and prints
-its help, packages the binaries, generates SHA-256 checksums, and publishes a GitHub Release.
-The pipeline does not publish automatically from unreviewed upstream sync PRs.
+or:
 
+    rekono start
 
-    rekono install              # clone upstream and verify the pinned commit
-    rekono up                   # start the stack (default: 5 execution workers)
-    rekono up --workers 3       # choose a different worker replica count
-    rekono status               # show Compose service status
-    rekono logs                 # follow logs for all services
-    rekono logs backend         # follow one service
-    rekono down                 # stop containers but retain persistent data
-    rekono verify               # verify the local upstream checkout still matches the pin
-    rekono uninstall            # stop the stack and remove the upstream checkout
-    rekono uninstall --purge    # also remove Docker volumes (DESTROYS persisted stack data)
+The first start initializes the private PostgreSQL cluster, creates the Valkey queue, builds the
+locked Python environment, applies database migrations, updates Rekono tool metadata and starts
+the frontend, API, workers and local reverse proxy. The first initialization needs an internet
+connection to fetch the locked Python runtime/dependencies and may take several minutes.
 
-Global options include --dest (alternate upstream checkout directory), --timeout
-(subprocess timeout in seconds), and --verbose. Run rekono COMMAND --help for details.
+The local interface is:
 
-The default upstream checkout location is $XDG_DATA_HOME/rekono-arx/rekono, or
-~/.local/share/rekono-arx/rekono when XDG_DATA_HOME is not set.
+    https://127.0.0.1:26443
 
-## Requirements
+The first administrator account is created with a unique randomly generated password. Its
+credentials are written to:
 
-- Arch Linux, ArxOS, or another compatible Arch-family environment.
-- Git.
-- Docker Engine and the Docker Compose plugin (docker compose version).
-- A running Docker daemon.
-- Rust/Cargo for manual source builds. Arx builds the registered source package itself.
+    /var/lib/rekono/initial-admin.txt
 
-The first start downloads the container images referenced by the upstream Compose configuration.
-Allow sufficient disk space and time for the initial image pulls.
+That file is owned by the rekono service user and has mode 0600; read it with administrator
+privileges, sign in, change the password, then remove the file.
 
-## Upstream source pin
+Available commands:
 
-This integration currently tracks the reviewed **Rekono 2.0.1** source revision:
+    rekono start          # start the app and wait for services to be ready
+    rekono start --open   # start and open the local web interface
+    rekono stop           # stop services without deleting the database
+    rekono restart        # restart the complete service group
+    rekono status         # show the systemd target state
+    rekono logs           # follow Rekono systemd logs
+    rekono doctor         # check installed runtime components
+    rekono version        # show package and upstream versions
+    rekono --help
+
+## Native service layout
+
+The Arch package declares and installs the runtime stack through pacman:
+
+- PostgreSQL 18 or newer, using a separate Rekono data directory at /var/lib/rekono/postgresql.
+- Valkey, bound to loopback on its own queue port.
+- Node.js running the prebuilt Nuxt frontend.
+- Python backend and queue workers using the upstream locked uv environment.
+- Nginx reverse proxy and a local self-signed TLS certificate.
+- systemd target and service units with a dedicated rekono user/group and service write-path restrictions.
+
+The Rekono PostgreSQL cluster is private to this application. It does not replace or reconfigure a
+system-wide PostgreSQL cluster. Stopping or uninstalling the package does not automatically
+delete scan results or the database directory.
+
+Optional scanners and wordlists are declared as optional package dependencies. The Docker package
+is optional and is only relevant when importing data from legacy Rekono 1.x Docker installations;
+it is not part of a clean Rekono 2.x deployment.
+
+## Build from source
+
+To build the same installable Arch package manually:
+
+    makepkg --syncdeps --cleanbuild
+
+The package build fetches the exact upstream commit declared in PKGBUILD, verifies the checked
+out commit, builds the frontend and email templates using the upstream-pinned pnpm version, then
+builds the Rust service manager with the committed Cargo lockfile. makepkg --install installs
+the resulting package and its dependencies.
+
+A plain Cargo build produces only the small systemd manager, not the Rekono application stack:
+
+    cargo build --release --locked
+
+The complete application is delivered by the Arch package build.
+
+## Upstream source pin and updates
 
 | Field | Value |
 |---|---|
 | Official upstream | https://github.com/pablosnt/rekono |
-| Upstream tag | 2.0.1 |
+| Upstream version | 2.0.1 |
 | Pinned commit | a6a4180236cc3ecd9a446906163aec304c3600d0 |
 
-The install command checks out this exact commit and verifies the resulting HEAD. Do not replace
-the pin with a branch name or a moving tag.
+The build uses the full immutable Git commit, not a moving branch or tag. The automatic upstream
+check runs every six hours and can also be started manually from GitHub Actions. A newer stable
+release creates a pull request that updates PKGBUILD, .SRCINFO and the source documentation;
+updates are reviewed and tested before merging.
 
-### Automatic upstream release checks
+## Tests and release status
 
-GitHub Actions checks the official Rekono repository for a newer published stable release every
-six hours, and can also be run manually from the Actions tab. When a newer release appears, the
-workflow resolves its tag to a full commit SHA, updates the source pin and this README, and opens
-or refreshes a pull request in this repository.
+GitHub Actions runs Rust tests and builds the package inside a disposable Arch Linux container
+with systemd as PID 1. The integration job runs the one-command installer, which installs
+dependencies and builds the package, then executes the installed rekono binary, starts the real
+service target, checks the HTTPS frontend and backend API, checks the initial credential file
+permissions, and stops the services.
 
-Updates are **reviewed before merging**. The workflow does not silently change the pinned source,
-auto-merge upstream changes, or deploy a new version without review. The normal Rust CI must pass
-on the update pull request. This keeps ArxOS/Arch users on a reproducible revision while still
-notifying maintainers promptly when official Rekono releases land.
+A successful Rust-only build is not treated as a successful application release. The native
+package is ready for distribution only when the Arch integration job passes.
 
-After merging an upstream update, the verify SHA in the Arx community registry must also be
-updated to the new HEAD commit of this repository. That registry contribution is a separate PR
-to arx-pub-db.
+## Security and licensing
 
-### Container image pinning limitation
+Rekono is an active security assessment tool. Only scan systems and targets for which you have
+explicit authorization. The default web interface listens on loopback and is not exposed to the
+network by default.
 
-The upstream Compose file at the currently pinned revision references container images by mutable
-tags (including latest) rather than immutable image digests. The source commit pin therefore
-verifies the launcher and Compose configuration, but it does not make the downloaded images
-immutable. Review upstream image provenance before deploying the stack. Digest-pinning those
-images is a separate supply-chain hardening task.
-
-## Registry contribution and trust
-
-The intended Arx community entry is named rekono and points to this repository. Community
-entries are maintained independently and are not official, vetted, or signed by ArxOS unless the
-registry explicitly states otherwise. Review the source before installing it.
-
-## Licensing and attribution
-
-This repository's Rust integration code is MIT licensed (see LICENSE). The upstream Rekono
-application is separately licensed under GPL-3.0 by its upstream author, Pablo Santiago López.
-This repository does not vendor or relicense the upstream application; it fetches the pinned
-upstream source at install time. Respect the upstream project's license and notices when using
-or redistributing the toolkit.
+The Rekono application is licensed under GNU GPL version 3. The small Rekono-Arx service manager
+is MIT licensed. The upstream license is installed with the application package.

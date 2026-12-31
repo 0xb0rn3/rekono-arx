@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+component="$1"
+case "$component" in
+  postgres) budget=90; description="PostgreSQL" ;;
+  valkey) budget=30; description="Valkey" ;;
+  backend) budget=120; description="Rekono backend" ;;
+  frontend) budget=90; description="Rekono frontend" ;;
+  nginx) budget=45; description="Nginx reverse proxy" ;;
+  *) echo "Unknown component: $component" >&2; exit 2 ;;
+esac
+check() {
+  case "$component" in
+    postgres) /usr/bin/pg_isready --quiet --host "$RKN_DB_HOST" --port "$RKN_DB_PORT" --dbname "$RKN_DB_NAME" ;;
+    valkey) [ "$(/usr/bin/valkey-cli -h "$RKN_RQ_HOST" -p "$RKN_RQ_PORT" ping 2>/dev/null)" = "PONG" ] ;;
+    backend) /usr/bin/curl --silent --fail --max-time 5 --output /dev/null --unix-socket /run/rekono/backend/gunicorn.sock http://localhost/api/schema/swagger-ui/ ;;
+    frontend) /usr/bin/curl --silent --fail --max-time 5 --output /dev/null http://127.0.0.1:3000/ ;;
+    nginx) /usr/bin/curl --silent --fail --insecure --max-time 5 --output /dev/null https://127.0.0.1:26443/ ;;
+  esac
+}
+elapsed=0
+while [ "$elapsed" -lt "$budget" ]; do
+  if check; then exit 0; fi
+  elapsed=$((elapsed + 1))
+  sleep 1
+done
+echo "Timed out after $budget seconds waiting for $description." >&2
+exit 1

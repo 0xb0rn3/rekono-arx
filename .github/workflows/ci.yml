@@ -1,17 +1,22 @@
-name: Rust CI
+name: Rekono-Arx CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, native-arch-port]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: rekono-ci
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Test and build
+  rust:
+    name: Rust manager checks
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -20,11 +25,112 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Cargo outputs
         uses: Swatinem/rust-cache@v2
-      - name: Check installer syntax
-        run: bash -n install.sh
+      - name: Check shell syntax
+        run: |
+          bash -n install.sh
+          for script in packaging/libexec/*; do sh -n "$script"; done
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Run tests
+      - name: Run Rust tests
         run: cargo test --locked
-      - name: Build release binary
+      - name: Build manager
         run: cargo build --release --locked
+      - name: Smoke-test manager CLI
+        run: |
+          ./target/release/rekono --help
+          ./target/release/rekono --version
+
+  arch-integration:
+    name: Build, install and run on disposable Arch Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Boot a disposable Arch Linux systemd container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull archlinux:base-devel
+          docker run --detach --privileged --cgroupns=host \
+            --volume /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --tmpfs /run --tmpfs /run/lock \
+            --name rekono-arch-ci \
+            archlinux:base-devel /usr/lib/systemd/systemd
+          for attempt in $(seq 1 45); do
+            if docker exec rekono-arch-ci systemctl is-active --quiet basic.target; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec rekono-arch-ci systemctl is-active --quiet basic.target || {
+            docker logs rekono-arch-ci
+            exit 1
+          }
+          docker exec rekono-arch-ci ps -p 1 -o comm= | grep -qx systemd
+
+      - name: Prepare clean Arch package metadata validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec rekono-arch-ci pacman -Syu --noconfirm
+          docker exec rekono-arch-ci pacman -S --needed --noconfirm base-devel
+          docker exec rekono-arch-ci useradd --create-home --shell /bin/bash srcinfo
+          docker exec rekono-arch-ci chown -R srcinfo:srcinfo /workspace
+
+      - name: Verify the committed AUR metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec --user srcinfo rekono-arch-ci bash -lc 'cd /workspace && makepkg --printsrcinfo > .SRCINFO.generated && diff -u .SRCINFO .SRCINFO.generated'
+
+      - name: Run the one-command native install helper as root
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec --env REKONO_ARTIFACT_DIR=/workspace rekono-arch-ci /workspace/install.sh
+          test -n "$(find "$GITHUB_WORKSPACE" -maxdepth 1 -name 'rekono-2.0.1-1-*.pkg.tar.zst' -print -quit)"
+
+      - name: Execute the installed binary and verify provisioned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec rekono-arch-ci /usr/bin/rekono --version
+          docker exec rekono-arch-ci /usr/bin/rekono --help
+          docker exec rekono-arch-ci /usr/bin/rekono doctor
+          docker exec rekono-arch-ci test -x /usr/bin/rekono
+          docker exec rekono-arch-ci getent passwd rekono
+          docker exec rekono-arch-ci pacman -Q nginx nodejs postgresql uv valkey
+
+      - name: Run the complete native service stack and HTTP health checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec rekono-arch-ci timeout 2700 /usr/bin/rekono start
+          docker exec rekono-arch-ci curl --fail --silent --show-error --insecure https://127.0.0.1:26443/ -o /dev/null
+          docker exec rekono-arch-ci curl --fail --silent --show-error --insecure https://127.0.0.1:26443/api/schema/swagger-ui/ -o /dev/null
+          docker exec rekono-arch-ci /usr/bin/rekono status
+          test "$(docker exec rekono-arch-ci stat -c '%a' /var/lib/rekono/initial-admin.txt)" = "600"
+          docker exec rekono-arch-ci runuser -u rekono -- test -r /var/lib/rekono/initial-admin.txt
+          docker exec rekono-arch-ci /usr/bin/rekono stop
+
+      - name: Print systemd diagnostics if the integration test fails
+        if: failure()
+        run: |
+          docker exec rekono-arch-ci journalctl --no-pager -b || true
+          docker exec rekono-arch-ci journalctl --no-pager -u 'rekono*' || true
+          docker logs rekono-arch-ci || true
+
+      - name: Upload the Arch package that was built and installed
+        uses: actions/upload-artifact@v4
+        with:
+          name: rekono-arch-package-x86_64
+          path: rekono-2.0.1-1-*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Destroy the disposable Arch Linux system
+        if: always()
+        run: docker rm --force rekono-arch-ci || true

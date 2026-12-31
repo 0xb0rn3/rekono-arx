@@ -1,0 +1,21 @@
+[Unit]
+Description=Rekono Nuxt frontend
+PartOf=rekono.target
+After=network.target
+
+[Service]
+Type=exec
+User=rekono
+Group=rekono
+WorkingDirectory=/usr/share/rekono/frontend
+Environment=NITRO_HOST=127.0.0.1
+Environment=NITRO_PORT=3000
+ExecStart=/usr/bin/node /usr/share/rekono/frontend/server/index.mjs
+ExecStartPost=/usr/lib/rekono/rekono-wait frontend
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

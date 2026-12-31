@@ -1,0 +1,8 @@
+[Unit]
+Description=Rekono native security assessment platform
+Documentation=https://github.com/pablosnt/rekono/wiki
+Wants=rekono-valkey.service rekono-initializer.service
+Wants=rekono-backend.service rekono-frontend.service rekono-nginx.service
+Wants=rekono-worker@tasks.service rekono-worker@executions.service
+Wants=rekono-worker@findings.service rekono-worker@monitor.service
+Wants=rekono-telegram-bot.service

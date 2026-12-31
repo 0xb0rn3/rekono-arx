@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+QUEUE="$1"
+cd /usr/share/rekono/backend
+case "$QUEUE" in
+  executions)
+    exec "$UV" run --no-dev manage.py rqworker-pool executions --num-workers "$EXECUTION_WORKERS"
+    ;;
+  tasks|monitor)
+    exec "$UV" run --no-dev manage.py rqworker "$QUEUE" --with-scheduler
+    ;;
+  *)
+    exec "$UV" run --no-dev manage.py rqworker "$QUEUE"
+    ;;
+esac

@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+APPDIR=/usr/share/rekono
+CONFDIR=/etc/rekono
+HOME_DIR=$REKONO_HOME
+
+install -d -o root -g rekono -m 0751 /run/rekono
+install -d -o rekono -g rekono -m 0750 /run/rekono/backend /run/rekono/nginx /run/rekono/postgresql
+install -o root -g rekono -m 0664 /dev/null /run/rekono/progress
+install -d -o rekono -g rekono -m 0750 "$HOME_DIR" "$HOME_DIR/bin" "$HOME_DIR/nginx" "$HOME_DIR/valkey" "$HOME_DIR/postgresql"
+install -d -o rekono -g rekono -m 0750 /var/cache/rekono /var/cache/rekono/uv /var/log/rekono
+
+if [ ! -e "$CONFDIR/config.yaml" ]; then
+  install -o rekono -g rekono -m 0640 "$APPDIR/config.yaml" "$CONFDIR/config.yaml"
+fi
+if [ -f "$HOME_DIR/config.yaml" ] && [ ! -L "$HOME_DIR/config.yaml" ]; then
+  if cmp -s "$CONFDIR/config.yaml" "$APPDIR/config.yaml"; then
+    cp -f "$HOME_DIR/config.yaml" "$CONFDIR/config.yaml"
+  else
+    cp -n "$HOME_DIR/config.yaml" "$HOME_DIR/config.yaml.legacy" || true
+  fi
+fi
+if [ ! -L "$HOME_DIR/config.yaml" ]; then
+  rm -f "$HOME_DIR/config.yaml"
+  ln -s "$CONFDIR/config.yaml" "$HOME_DIR/config.yaml"
+fi
+chown rekono:rekono "$CONFDIR/config.yaml"
+chmod 0640 "$CONFDIR/config.yaml"
+
+install -d -o rekono -g rekono -m 0750 "$CONFDIR/tls"
+if [ ! -s "$CONFDIR/tls/certificate.crt" ] || [ ! -s "$CONFDIR/tls/privatekey.key" ]; then
+  openssl req -x509 -nodes -days 3650 -newkey rsa:4096 -sha512 \
+    -keyout "$CONFDIR/tls/privatekey.key" \
+    -out "$CONFDIR/tls/certificate.crt" \
+    -subj "/C=ZZ/O=Rekono/OU=Local/CN=localhost" \
+    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
+  chown rekono:rekono "$CONFDIR/tls/privatekey.key" "$CONFDIR/tls/certificate.crt"
+  chmod 0640 "$CONFDIR/tls/privatekey.key"
+  chmod 0644 "$CONFDIR/tls/certificate.crt"
+fi
+
+if [ ! -s "$HOME_DIR/secret.env" ]; then
+  secret="$(openssl rand -hex 48)"
+  printf 'RKN_SECRET_KEY=%s\n' "$secret" > "$HOME_DIR/secret.env"
+  chown rekono:rekono "$HOME_DIR/secret.env"
+  chmod 0600 "$HOME_DIR/secret.env"
+fi
+chown -R rekono:rekono "$HOME_DIR" /var/cache/rekono /var/log/rekono

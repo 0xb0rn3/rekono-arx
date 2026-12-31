@@ -1,0 +1,21 @@
+[Unit]
+Description=Rekono Telegram integration worker
+Requires=rekono-initializer.service rekono-valkey.service
+After=rekono-initializer.service rekono-valkey.service
+PartOf=rekono.target
+
+[Service]
+Type=exec
+User=rekono
+Group=rekono
+WorkingDirectory=/usr/share/rekono/backend
+EnvironmentFile=/etc/rekono/rekono.conf
+EnvironmentFile=-/var/lib/rekono/secret.env
+ExecStart=/var/lib/rekono/venv/bin/python manage.py telegram_bot
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rekono /var/log/rekono /var/cache/rekono /run/rekono /etc/rekono

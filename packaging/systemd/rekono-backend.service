@@ -1,0 +1,24 @@
+[Unit]
+Description=Rekono Django API backend
+Requires=rekono-initializer.service
+Wants=rekono-valkey.service
+After=rekono-initializer.service rekono-valkey.service
+PartOf=rekono.target
+
+[Service]
+Type=exec
+User=rekono
+Group=rekono
+WorkingDirectory=/usr/share/rekono/backend
+EnvironmentFile=/etc/rekono/rekono.conf
+EnvironmentFile=-/var/lib/rekono/secret.env
+ExecStart=/usr/lib/rekono/rekono-backend
+ExecStartPost=/usr/lib/rekono/rekono-wait backend
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rekono /var/log/rekono /run/rekono /var/cache/rekono /etc/rekono
