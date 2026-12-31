@@ -94,8 +94,16 @@ The Arch package declares and installs the runtime stack through pacman:
 - systemd target and service units with a dedicated rekono user/group and service write-path restrictions.
 
 The Rekono PostgreSQL cluster is private to this application. It does not replace or reconfigure a
-system-wide PostgreSQL cluster. Stopping or uninstalling the package does not automatically
-delete scan results or the database directory.
+system-wide PostgreSQL cluster. Before applying upstream database migrations, the initializer
+creates a private custom-format `pg_dump` snapshot under `/var/lib/rekono/backups` and retains the
+five newest successful snapshots. If the backup fails, migrations are stopped. Stopping or
+uninstalling the package does not automatically delete scan results, backups or the database directory.
+
+This Arch port currently provisions a fresh Rekono 2.x database; it does **not** automatically
+import Rekono 1.x Docker volumes or PostgreSQL 14 data. Do not point the new PostgreSQL 18 service
+at an old data directory. Rekono upstream documents known data-model losses in the 1.x-to-2.x
+migration; back up the old installation separately and follow the official upgrade guide before
+attempting any migration: https://github.com/pablosnt/rekono/blob/main/UPGRADE.md.
 
 Optional scanners and wordlists are declared as optional package dependencies. The Docker package
 is optional and is only relevant when importing data from legacy Rekono 1.x Docker installations;
