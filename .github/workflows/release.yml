@@ -1,4 +1,4 @@
-name: Build and publish Rekono binaries
+name: Build and publish Rekono-Arx releases
 
 on:
   push:
@@ -13,15 +13,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build ${{ matrix.target }}
+  build-manager:
+    name: Build and test manager (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - arch: x86_64
+            target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
-          - target: aarch64-unknown-linux-gnu
+          - arch: aarch64
+            target: aarch64-unknown-linux-gnu
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
@@ -41,39 +43,123 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match Cargo package version $package_version" >&2
             exit 1
           fi
+          test "$(uname -m)" = "${{ matrix.arch }}"
 
-      - name: Build release binary
-        run: cargo build --release --locked
+      - name: Run formatting and native architecture tests
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo test --locked
+          cargo build --release --locked
 
-      - name: Verify binary and package release files
+      - name: Verify binary and stage assets
         shell: bash
         run: |
           set -euo pipefail
           ./target/release/rekono --help
-          mkdir -p dist
+          ./target/release/rekono --version
+          mkdir -p dist stage
           version="${GITHUB_REF_NAME#v}"
           target="${{ matrix.target }}"
-          install -Dm755 target/release/rekono "dist/rekono-${version}-${target}"
-          (
-            cd dist
-            tar -czf "rekono-${version}-${target}.tar.gz" "rekono-${version}-${target}"
-            sha256sum "rekono-${version}-${target}" "rekono-${version}-${target}.tar.gz" > "SHA256SUMS-${target}"
-          )
+          binary="rekono-${version}-${target}"
+          install -Dm755 target/release/rekono "dist/$binary"
+          install -Dm644 README.md stage/README.md
+          install -Dm644 LICENSE stage/LICENSE
+          install -Dm755 target/release/rekono stage/rekono
+          tar -C stage -czf "dist/$binary.tar.gz" .
 
-      - name: Upload release build
+      - name: Upload native manager assets
         uses: actions/upload-artifact@v4
         with:
-          name: rekono-${{ matrix.target }}
+          name: rekono-manager-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 7
 
+  arch-package:
+    name: Build and test complete Arch package (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Boot disposable Arch Linux with systemd
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull archlinux:base-devel
+          docker run --detach --privileged --cgroupns=host \
+            --volume /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --tmpfs /run --tmpfs /run/lock \
+            --name rekono-release-arch \
+            archlinux:base-devel /usr/lib/systemd/systemd
+          for attempt in $(seq 1 45); do
+            if docker exec rekono-release-arch systemctl is-active --quiet basic.target; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec rekono-release-arch systemctl is-active --quiet basic.target
+          docker exec rekono-release-arch ps -p 1 -o comm= | grep -qx systemd
+
+      - name: Prepare clean package build dependencies
+        run: |
+          set -euo pipefail
+          docker exec rekono-release-arch pacman -Syu --noconfirm
+          docker exec rekono-release-arch pacman -S --needed --noconfirm base-devel
+          docker exec rekono-release-arch useradd --create-home --shell /bin/bash srcinfo
+
+      - name: Verify PKGBUILD and .SRCINFO
+        run: |
+          set -euo pipefail
+          docker exec --user srcinfo rekono-release-arch bash -lc 'mkdir -p /tmp/srcinfo && cp /workspace/PKGBUILD /workspace/.SRCINFO /tmp/srcinfo/ && cd /tmp/srcinfo && makepkg --printsrcinfo > .SRCINFO.generated && diff -u .SRCINFO .SRCINFO.generated'
+
+      - name: Build and install the complete application package
+        run: |
+          set -euo pipefail
+          docker exec --env REKONO_ARTIFACT_DIR=/workspace rekono-release-arch /workspace/install.sh
+          test -n "$(find "$GITHUB_WORKSPACE" -maxdepth 1 -name 'rekono-2.0.1-1-*.pkg.tar.zst' -print -quit)"
+
+      - name: Run full first-start and service validation
+        run: |
+          set -euo pipefail
+          docker exec rekono-release-arch /usr/bin/rekono --version
+          docker exec rekono-release-arch /usr/bin/rekono doctor
+          docker exec rekono-release-arch timeout 2700 /usr/bin/rekono start
+          docker exec rekono-release-arch curl --fail --silent --show-error --insecure https://127.0.0.1:26443/ -o /dev/null
+          docker exec rekono-release-arch curl --fail --silent --show-error --insecure https://127.0.0.1:26443/api/schema/swagger-ui/ -o /dev/null
+          docker exec rekono-release-arch /usr/bin/rekono status
+          test "$(docker exec rekono-release-arch stat -c '%a' /var/lib/rekono/initial-admin.txt)" = "600"
+          docker exec rekono-release-arch sh -c 'set -eu; backup=$(find /var/lib/rekono/backups -maxdepth 1 -type f -name "pre-migration-*.dump" -print -quit); test -n "$backup"; test "$(stat -c "%a" "$backup")" = "600"'
+          docker exec rekono-release-arch /usr/bin/rekono stop
+
+      - name: Print systemd diagnostics on failure
+        if: failure()
+        run: |
+          docker exec rekono-release-arch journalctl --no-pager -b || true
+          docker exec rekono-release-arch journalctl --no-pager -u 'rekono*' || true
+          docker logs rekono-release-arch || true
+
+      - name: Upload the tested Arch application package
+        uses: actions/upload-artifact@v4
+        with:
+          name: rekono-arch-package-x86_64
+          path: rekono-2.0.1-1-*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Destroy disposable Arch system
+        if: always()
+        run: docker rm --force rekono-release-arch || true
+
   publish:
-    name: Publish GitHub release
-    needs: build
+    name: Publish GitHub Release
+    needs: [build-manager, arch-package]
     runs-on: ubuntu-24.04
     steps:
-      - name: Download all architecture builds
+      - name: Download all validated architecture assets
         uses: actions/download-artifact@v4
         with:
           pattern: rekono-*
@@ -85,11 +171,12 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          rm -f SHA256SUMS
+          rm -f SHA256SUMS*
           sha256sum rekono-* > SHA256SUMS
           cat SHA256SUMS
+          test -s rekono-2.0.1-1-x86_64.pkg.tar.zst
 
-      - name: Publish precompiled binaries and checksums
+      - name: Publish binaries, full Arch package and checksums
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -99,3 +186,11 @@ jobs:
           files: |
             dist/rekono-*
             dist/SHA256SUMS
+          body: |
+            This release includes the native Rekono 2.x Arch/ArxOS package and the Rust service manager.
+
+            - The complete x86_64 Arch package is built and tested in a disposable Arch Linux systemd environment, including first start, database backup permissions, HTTPS, backend API and clean shutdown.
+            - The standalone x86_64 and AArch64 managers are compiled and tested on native matching GitHub-hosted runners. They control an installed package; they do not bundle the full Rekono application stack.
+            - SHA256SUMS contains checksums for all downloadable assets.
+
+            The complete Arch application package is validated for x86_64. The AArch64 manager binary is validated separately; full Arch Linux ARM application-package integration remains a separate gate.
