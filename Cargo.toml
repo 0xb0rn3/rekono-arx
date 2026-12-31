@@ -1,20 +1,17 @@
 [package]
 name = "rekono-arx"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Arch Linux and ArxOS integration for the official Rekono security testing toolkit"
+description = "Native Arch Linux and ArxOS deployment manager for Rekono"
 license = "MIT"
 repository = "https://github.com/0xb0rn3/rekono-arx"
 
 [[bin]]
 name = "rekono"
-path = "src/main.rs"
+path = "native/src/main.rs"
 
 [dependencies]
 anyhow = "1.0"
-# Capped at 4.4.x for compatibility with older Arch-family build environments.
-# Cargo.lock pins the exact tested dependency graph; upgrade deliberately after checking
-# the minimum Rust toolchain supported by target distributions.
 clap = { version = "~4.4", features = ["derive"] }
 env_logger = "0.10"
 log = "0.4"

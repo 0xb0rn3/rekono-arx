@@ -1,0 +1,22 @@
+[Unit]
+Description=Rekono local TLS reverse proxy
+Requires=rekono-backend.service rekono-frontend.service
+After=rekono-backend.service rekono-frontend.service
+PartOf=rekono.target
+
+[Service]
+Type=exec
+User=rekono
+Group=rekono
+ExecStartPre=/usr/bin/nginx -c /etc/rekono/nginx.conf -t
+ExecStart=/usr/bin/nginx -c /etc/rekono/nginx.conf -g "daemon off;"
+ExecReload=/usr/bin/nginx -c /etc/rekono/nginx.conf -s reload
+ExecStartPost=/usr/lib/rekono/rekono-wait nginx
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rekono /var/log/rekono /run/rekono

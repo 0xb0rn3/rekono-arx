@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+cd /usr/share/rekono/backend
+exists="$("$UV" run --no-dev manage.py shell -c \
+  'from django.contrib.auth import get_user_model; print(get_user_model().objects.filter(is_superuser=True).exists())' \
+  2>/dev/null | tail -n 1)"
+if [ "$exists" = "True" ]; then
+  echo "An administrator account already exists."
+  exit 0
+fi
+
+credential_file="$REKONO_HOME/initial-admin.txt"
+password="$(openssl rand -base64 36)"
+DJANGO_SUPERUSER_USERNAME=rekono \
+DJANGO_SUPERUSER_EMAIL=rekono@rekono.local \
+DJANGO_SUPERUSER_PASSWORD="$password" \
+  "$UV" run --no-dev manage.py createsuperuser --no-input
+umask 077
+{
+  printf 'Username: rekono\n'
+  printf 'Password: %s\n' "$password"
+  printf 'Login URL: https://127.0.0.1:26443/\n'
+} > "$credential_file"
+chown rekono:rekono "$credential_file"
+chmod 0600 "$credential_file"
+unset password
+echo "A unique initial administrator password was saved to $credential_file (mode 0600)."

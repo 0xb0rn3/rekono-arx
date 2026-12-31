@@ -1,4 +1,4 @@
-name: Check official Rekono releases
+name: Track official Rekono upstream
 
 on:
   schedule:
@@ -8,59 +8,109 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 concurrency:
-  group: upstream-rekono-release-check
+  group: upstream-rekono-tracker
   cancel-in-progress: false
 
 jobs:
   check-upstream:
-    name: Check and propose upstream release update
+    name: Check stable releases and upstream hotfixes
     runs-on: ubuntu-latest
     steps:
-      - name: Check out this repository
+      - name: Check out the packaging branch
         uses: actions/checkout@v4
 
-      - name: Resolve latest published stable Rekono release
+      - name: Compare official release and production hotfix branch
         id: upstream
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          release_json="$(curl --fail --silent --show-error --retry 3 https://api.github.com/repos/pablosnt/rekono/releases/latest)"
-          tag="$(jq -r '.tag_name // empty' <<< "$release_json")"
-          test -n "$tag" || { echo 'GitHub did not return a latest published release tag.' >&2; exit 1; }
-          commit="$(gh api "repos/pablosnt/rekono/commits/$tag" --jq .sha)"
-          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Could not resolve $tag to a full commit SHA." >&2; exit 1; }
-          current_tag="$(sed -n 's/.*REKONO_PINNED_TAG: &str = "\([^"]*\)";.*/\1/p' src/config.rs)"
-          current_commit="$(sed -n 's/.*REKONO_PINNED_COMMIT: &str = "\([^"]*\)";.*/\1/p' src/config.rs)"
-          test -n "$current_tag" && test -n "$current_commit"
-          python3 - "$tag" "$current_tag" "$commit" <<'PY'
+
+          current_version="$(sed -n 's/^pkgver=//p' PKGBUILD)"
+          current_pkgrel="$(sed -n 's/^pkgrel=//p' PKGBUILD)"
+          current_commit="$(sed -n "s/^_upstream_commit='\([0-9a-f]\{40\}\)'$/\1/p" PKGBUILD)"
+          test -n "$current_version"
+          test -n "$current_pkgrel"
+          test -n "$current_commit"
+
+          release_json="$(curl --fail --silent --show-error --retry 3 \
+            https://api.github.com/repos/pablosnt/rekono/releases/latest)"
+          release_tag="$(jq -r '.tag_name // empty' <<< "$release_json")"
+          test -n "$release_tag" || {
+            echo 'The official Rekono repository returned no stable release tag.' >&2
+            exit 1
+          }
+
+          release_commit="$(gh api "repos/pablosnt/rekono/commits/$release_tag" --jq .sha)"
+          release_verified="$(gh api "repos/pablosnt/rekono/commits/$release_tag" --jq '.commit.verification.verified')"
+          [[ "$release_commit" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$release_verified" == "true" ]] || {
+            echo "The latest stable release commit $release_commit is not GitHub-verified; refusing to propose it." >&2
+            exit 1
+          }
+
+          main_commit="$(gh api repos/pablosnt/rekono/commits/main --jq .sha)"
+          main_verified="$(gh api "repos/pablosnt/rekono/commits/$main_commit" --jq '.commit.verification.verified')"
+          [[ "$main_commit" =~ ^[0-9a-f]{40}$ ]]
+
+          compare_status="$(gh api "repos/pablosnt/rekono/compare/$current_commit...$main_commit" --jq '.status')"
+
+          python3 - "$release_tag" "$current_version" "$current_pkgrel" "$release_commit" \
+            "$main_commit" "$main_verified" "$compare_status" <<'PY'
           import os
           import re
           import sys
+
+          release_tag, current_version, current_pkgrel, release_commit, main_commit, main_verified, compare_status = sys.argv[1:]
+
           def version(value):
               match = re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)', value)
               if not match:
-                  raise SystemExit(f'Unsupported stable release tag format: {value!r}')
+                  raise SystemExit(f'Unsupported stable Rekono version tag: {value!r}')
               return tuple(int(part) for part in match.groups())
-          new, current, commit = sys.argv[1:]
-          if version(new) <= version(current):
-              print(f'Official Rekono latest release is {new}; repository pin is {current}. No update needed.')
-              changed = 'false'
+
+          changed = False
+          kind = ''
+          version_out = current_version
+          pkgrel_out = current_pkgrel
+          commit_out = ''
+
+          if version(release_tag) > version(current_version):
+              kind = 'stable release'
+              version_out = release_tag.removeprefix('v')
+              pkgrel_out = '1'
+              commit_out = release_commit
+              changed = True
+          elif compare_status == 'ahead' and main_verified == 'true':
+              # Official contribution policy uses main for released hotfixes;
+              # new features remain on develop until the next stable release.
+              kind = 'verified upstream main hotfix'
+              pkgrel_out = str(int(current_pkgrel) + 1)
+              commit_out = main_commit
+              changed = main_commit != release_commit
+          elif compare_status == 'ahead' and main_verified != 'true':
+              print('Upstream main has new commits, but its head is not GitHub-verified; no update PR will be generated.')
           else:
-              changed = 'true'
+              print(f'Upstream is unchanged for the pinned source (comparison status: {compare_status}).')
+
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-              output.write(f'changed={changed}\n')
-              if changed == 'true':
-                  output.write(f'tag={new}\ncommit={commit}\n')
+              output.write(f'changed={str(changed).lower()}\n')
+              if changed:
+                  output.write(f'version={version_out}\n')
+                  output.write(f'pkgrel={pkgrel_out}\n')
+                  output.write(f'commit={commit_out}\n')
+                  output.write(f'kind={kind}\n')
           PY
 
-      - name: Update the pinned source and documentation
+      - name: Update the package pin and metadata
         if: steps.upstream.outputs.changed == 'true'
         env:
-          NEW_TAG: ${{ steps.upstream.outputs.tag }}
+          NEW_VERSION: ${{ steps.upstream.outputs.version }}
+          NEW_PKGREL: ${{ steps.upstream.outputs.pkgrel }}
           NEW_COMMIT: ${{ steps.upstream.outputs.commit }}
         shell: bash
         run: |
@@ -69,48 +119,91 @@ jobs:
           import os
           import re
           from pathlib import Path
-          tag = os.environ['NEW_TAG']
+
+          version = os.environ['NEW_VERSION']
+          pkgrel = os.environ['NEW_PKGREL']
           commit = os.environ['NEW_COMMIT']
-          config_path = Path('src/config.rs')
-          config = config_path.read_text()
-          config, tag_count = re.subn(
-              r'(pub const REKONO_PINNED_TAG: &str = ")[^"]+(");',
-              lambda m: m.group(1) + tag + m.group(2), config, count=1)
-          config, commit_count = re.subn(
-              r'(pub const REKONO_PINNED_COMMIT: &str = ")[^"]+(");',
-              lambda m: m.group(1) + commit + m.group(2), config, count=1)
-          if tag_count != 1 or commit_count != 1:
-              raise SystemExit('Could not safely find both source pin constants in src/config.rs')
-          config_path.write_text(config)
-          readme_path = Path('README.md')
-          readme = readme_path.read_text()
-          tick = chr(96)
-          pattern = r'(?m)^\| Upstream tag \| ' + tick + r'[^' + tick + r']+' + tick + r' \|$'
-          readme, tag_count = re.subn(pattern, '| Upstream tag | ' + tick + tag + tick + ' |', readme, count=1)
-          pattern = r'(?m)^\| Pinned commit \| ' + tick + r'[0-9a-f]{40}' + tick + r' \|$'
-          readme, sha_count = re.subn(pattern, '| Pinned commit | ' + tick + commit + tick + ' |', readme, count=1)
-          if tag_count != 1 or sha_count != 1:
-              raise SystemExit('Could not safely update the Source pin table in README.md')
-          readme_path.write_text(readme)
+
+          pkg = Path('PKGBUILD')
+          source = pkg.read_text()
+          substitutions = [
+              (r'(?m)^pkgver=[^\n]+$', f'pkgver={version}'),
+              (r'(?m)^pkgrel=[^\n]+$', f'pkgrel={pkgrel}'),
+              (r"(?m)^_upstream_commit='[0-9a-f]{40}'$", f"_upstream_commit='{commit}'"),
+          ]
+          for pattern, replacement in substitutions:
+              source, count = re.subn(pattern, replacement, source, count=1)
+              if count != 1:
+                  raise SystemExit(f'Could not update PKGBUILD field matching {pattern!r}')
+          pkg.write_text(source)
+
+          srcinfo = Path('.SRCINFO')
+          meta = srcinfo.read_text()
+          substitutions = [
+              (r'(?m)^\tpkgver = [^\n]+$', f'\tpkgver = {version}'),
+              (r'(?m)^\tpkgrel = [^\n]+$', f'\tpkgrel = {pkgrel}'),
+              (
+                  r'(?m)^\tsource = (rekono-upstream::git\+https://github\.com/pablosnt/rekono\.git#commit=)[0-9a-f]{40}$',
+                  lambda match: match.group(1) + commit,
+              ),
+          ]
+          for pattern, replacement in substitutions:
+              meta, count = re.subn(pattern, replacement, meta, count=1)
+              if count != 1:
+                  raise SystemExit(f'Could not update .SRCINFO field matching {pattern!r}')
+          srcinfo.write_text(meta)
+
+          Path('packaging/UPSTREAM_VERSION').write_text(version + '\n')
+          readme = Path('README.md')
+          doc = readme.read_text()
+          doc, version_count = re.subn(
+              r'(?m)^\| Upstream version \| .+ \|$',
+              f'| Upstream version | {version} |',
+              doc,
+              count=1,
+          )
+          doc, commit_count = re.subn(
+              r'(?m)^\| Pinned commit \| [0-9a-f]{40} \|$',
+              f'| Pinned commit | {commit} |',
+              doc,
+              count=1,
+          )
+          if version_count != 1 or commit_count != 1:
+              raise SystemExit('Could not update the upstream version and SHA in README.')
+          readme.write_text(doc)
           PY
 
-      - name: Open or refresh upstream update pull request
+      - name: Open or refresh the reviewed upstream update PR
+        id: cpr
         if: steps.upstream.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ github.token }}
-          branch: automation/upstream-rekono-${{ steps.upstream.outputs.tag }}
-          delete-branch: true
-          commit-message: 'chore: track official Rekono ${{ steps.upstream.outputs.tag }}'
-          title: 'chore: update official Rekono to ${{ steps.upstream.outputs.tag }}'
+          branch: automation/upstream-rekono
+          delete-branch: false
+          commit-message: 'chore: update Rekono upstream source pin'
+          title: 'chore: track official Rekono upstream changes'
           body: |
-            A newer stable release has been published by the official Rekono project.
+            This PR tracks a change from the official Rekono repository.
 
-            - Upstream: https://github.com/pablosnt/rekono
-            - New tag: ${{ steps.upstream.outputs.tag }}
-            - Resolved commit: ${{ steps.upstream.outputs.commit }}
+            - Update type: ${{ steps.upstream.outputs.kind }}
+            - Upstream version: ${{ steps.upstream.outputs.version }}
+            - Arch package release: ${{ steps.upstream.outputs.pkgrel }}
+            - Immutable upstream commit: ${{ steps.upstream.outputs.commit }}
 
-            This PR updates the pinned source revision and README. Review the upstream release
-            notes and source changes, then allow the Rust CI checks to complete before merging.
-            Do not bypass the review: this project intentionally does not auto-merge upstream
-            updates. After merging, update the Arx community registry verify SHA in a separate PR.
+            The updater checks signed stable releases and the official main hotfix branch.
+            New feature work on develop is intentionally not pulled into the package until
+            upstream publishes a stable release.
+
+            A clean-Arch package build and service integration test is required before merging.
+            This PR is never auto-merged.
+
+      - name: Dispatch a clean-Arch validation for the proposed update
+        if: steps.upstream.outputs.changed == 'true' && steps.cpr.outputs.pull-request-operation != 'none' && steps.cpr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run .github/workflows/ci.yml --ref automation/upstream-rekono
+          echo "Dispatched Rekono-Arx CI for PR #${{ steps.cpr.outputs.pull-request-number }}."

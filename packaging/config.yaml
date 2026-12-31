@@ -1,0 +1,9 @@
+frontend:
+  url: https://127.0.0.1:26443
+security:
+  allowed-hosts:
+    - 127.0.0.1
+    - localhost
+    - ::1
+  cookies:
+    secure: false

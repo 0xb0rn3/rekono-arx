@@ -1,0 +1,39 @@
+[Unit]
+Description=Private Valkey queue for Rekono
+After=network.target
+PartOf=rekono.target
+
+[Service]
+Type=notify
+User=rekono
+Group=rekono
+EnvironmentFile=/etc/rekono/rekono.conf
+ExecStart=/usr/bin/valkey-server /etc/rekono/valkey.conf --port 6479 --supervised systemd --daemonize no
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=007
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/rekono /var/log/rekono
+CapabilityBoundingSet=
+LockPersonality=true
+MemoryDenyWriteExecute=true
+NoNewPrivileges=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+RemoveIPC=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources

@@ -1,0 +1,41 @@
+pkgbase = rekono
+	pkgdesc = Native offensive-security automation platform (Arch/ArxOS port)
+	pkgver = 2.0.1
+	pkgrel = 1
+	url = https://github.com/pablosnt/rekono
+	arch = x86_64
+	arch = aarch64
+	license = GPL-3.0-only
+	license = MIT
+	makedepends = cargo
+	makedepends = git
+	makedepends = npm
+	depends = curl
+	depends = file
+	depends = iproute2
+	depends = nginx
+	depends = nodejs
+	depends = openssl
+	depends = postgresql>=18
+	depends = sudo
+	depends = uv
+	depends = valkey
+	depends = xdg-utils
+	optdepends = nmap: network discovery and port scanning
+	optdepends = nuclei: template-based vulnerability scanning
+	optdepends = gobuster: directory and DNS enumeration
+	optdepends = nikto: web server scanning
+	optdepends = seclists: security testing wordlists
+	optdepends = metasploit: exploitation framework integration
+	optdepends = zaproxy: web application security testing
+	optdepends = docker: import legacy Rekono 1.x Docker data only
+	options = !strip
+	backup = etc/rekono/config.yaml
+	backup = etc/rekono/nginx.conf
+	backup = etc/rekono/postgresql.conf
+	backup = etc/rekono/valkey.conf
+	backup = etc/rekono/rekono.conf
+	source = rekono-upstream::git+https://github.com/pablosnt/rekono.git#commit=a6a4180236cc3ecd9a446906163aec304c3600d0
+	sha256sums = SKIP
+
+pkgname = rekono

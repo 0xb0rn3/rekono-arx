@@ -1,0 +1,27 @@
+[Unit]
+Description=Initialize and upgrade Rekono on first start
+Requires=rekono-valkey.service
+After=network-online.target rekono-valkey.service
+Wants=network-online.target
+PartOf=rekono.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=rekono
+Group=rekono
+WorkingDirectory=/usr/share/rekono/backend
+EnvironmentFile=/etc/rekono/rekono.conf
+ExecStart=+/usr/lib/rekono/rekono-phase configuration /usr/lib/rekono/rekono-init
+ExecStart=+/usr/lib/rekono/rekono-phase database /usr/lib/rekono/rekono-create-database
+ExecStart=/usr/lib/rekono/rekono-phase environment /usr/lib/rekono/rekono-bootstrap
+ExecStart=/usr/lib/rekono/rekono-phase migrations /usr/lib/rekono/rekono-migrate
+ExecStart=/usr/lib/rekono/rekono-phase toolkit /usr/lib/rekono/rekono-toolkit
+ExecStart=/usr/lib/rekono/rekono-phase administrator /usr/lib/rekono/rekono-admin
+ExecStart=/usr/lib/rekono/rekono-phase monitor /var/lib/rekono/venv/bin/python manage.py monitor
+TimeoutStartSec=3600
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rekono /var/log/rekono /var/cache/rekono /etc/rekono /run/rekono

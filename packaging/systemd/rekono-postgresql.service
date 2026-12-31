@@ -1,0 +1,22 @@
+[Unit]
+Description=Private PostgreSQL cluster for Rekono
+After=network.target
+PartOf=rekono.target
+
+[Service]
+Type=simple
+User=rekono
+Group=rekono
+EnvironmentFile=/etc/rekono/rekono.conf
+ExecStartPre=/usr/bin/test -s /var/lib/rekono/postgresql/PG_VERSION
+ExecStart=/usr/bin/postgres -D /var/lib/rekono/postgresql -c config_file=/etc/rekono/postgresql.conf
+ExecReload=/bin/kill -HUP $MAINPID
+KillSignal=SIGINT
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rekono/postgresql /run/rekono/postgresql /var/log/rekono

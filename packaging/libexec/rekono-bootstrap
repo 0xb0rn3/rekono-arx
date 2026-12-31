@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+APPDIR=/usr/share/rekono/backend
+HOME_DIR=$REKONO_HOME
+STAMP="$HOME_DIR/.bootstrap-stamp"
+VERSION="$(cat /usr/share/rekono/UPSTREAM_VERSION)"
+if [ -r "$STAMP" ] && [ "$(cat "$STAMP")" = "$VERSION" ] && [ -x "$HOME_DIR/venv/bin/python" ]; then
+  echo "Rekono Python environment is already current."
+  exit 0
+fi
+echo "Installing locked Python dependencies into the isolated Rekono environment."
+cd "$APPDIR"
+"$UV" sync --no-dev --locked --managed-python
+printf '%s\n' "$VERSION" > "$STAMP"
+chown rekono:rekono "$STAMP"
+chmod 0640 "$STAMP"

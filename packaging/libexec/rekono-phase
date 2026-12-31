@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+phase="$1"
+shift
+home_dir="\${REKONO_HOME:-/var/lib/rekono}"
+if [ -r "$home_dir/secret.env" ]; then
+  set -a
+  . "$home_dir/secret.env"
+  set +a
+fi
+progress=/run/rekono/progress
+"$@"
+printf '%s\n' "$phase" >> "$progress"

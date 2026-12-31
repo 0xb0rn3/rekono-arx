@@ -1,1 +1,6 @@
 /target
+/src/
+/pkg/
+/*.pkg.tar.*
+/*.src.tar.*
+/.SRCINFO.generated

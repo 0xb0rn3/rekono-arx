@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+PGDATA=/var/lib/rekono/postgresql
+DB_HOST=$RKN_DB_HOST
+DB_PORT=$RKN_DB_PORT
+DB_NAME=$RKN_DB_NAME
+DB_USER=$RKN_DB_USER
+
+install -d -o rekono -g rekono -m 0700 "$PGDATA" /run/rekono/postgresql
+if [ ! -s "$PGDATA/PG_VERSION" ]; then
+  if [ -n "$(find "$PGDATA" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+    echo "PostgreSQL data directory exists but is not initialized: $PGDATA" >&2
+    exit 1
+  fi
+  echo "Initializing the private Rekono PostgreSQL cluster"
+  runuser -u rekono -- /usr/bin/initdb -D "$PGDATA" --username="$DB_USER" --auth-local=peer --auth-host=scram-sha-256
+fi
+
+systemctl start --no-block rekono-postgresql.service
+ready=0
+for _ in $(seq 1 90); do
+  if /usr/bin/pg_isready --quiet --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname postgres; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [ "$ready" -ne 1 ]; then
+  echo "The isolated Rekono PostgreSQL service did not become ready." >&2
+  systemctl status --no-pager rekono-postgresql.service >&2 || true
+  exit 1
+fi
+
+if ! runuser -u rekono -- /usr/bin/psql --no-psqlrc --tuples-only --no-align \
+  --host "$DB_HOST" --port "$DB_PORT" --dbname postgres \
+  --command "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -qx 1; then
+  runuser -u rekono -- /usr/bin/createdb --host "$DB_HOST" --port "$DB_PORT" --owner "$DB_USER" "$DB_NAME"
+fi
