@@ -126,10 +126,16 @@ The complete application is delivered by the Arch package build.
 | Upstream version | 2.0.1 |
 | Pinned commit | a6a4180236cc3ecd9a446906163aec304c3600d0 |
 
-The build uses the full immutable Git commit, not a moving branch or tag. The automatic upstream
-check runs every six hours and can also be started manually from GitHub Actions. A newer stable
-release creates a pull request that updates PKGBUILD, .SRCINFO and the source documentation;
-updates are reviewed and tested before merging.
+The package tracks immutable upstream commits, not a moving branch at install time. Its automatic
+updater checks every six hours for a newer signed stable release and for verified commits on the
+official upstream main branch. Upstream's contribution policy reserves main for released hotfixes;
+new feature work on develop is left out until an official stable release.
+
+When a change is found, the updater opens or refreshes a review PR, updates PKGBUILD, .SRCINFO and
+the recorded upstream pin, and dispatches the clean-Arch build/integration workflow for that PR.
+It never auto-merges or upgrades a running installation. After a reviewed package update is
+merged, users receive it through the normal Arch package manager update flow (for example pacman
+or their AUR helper).
 
 ## Tests and release status
 
