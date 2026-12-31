@@ -78,13 +78,12 @@ jobs:
           docker exec rekono-arch-ci pacman -Syu --noconfirm
           docker exec rekono-arch-ci pacman -S --needed --noconfirm base-devel
           docker exec rekono-arch-ci useradd --create-home --shell /bin/bash srcinfo
-          docker exec rekono-arch-ci chown -R srcinfo:srcinfo /workspace
 
       - name: Verify the committed AUR metadata
         shell: bash
         run: |
           set -euo pipefail
-          docker exec --user srcinfo rekono-arch-ci bash -lc 'cd /workspace && makepkg --printsrcinfo > .SRCINFO.generated && diff -u .SRCINFO .SRCINFO.generated'
+          docker exec --user srcinfo rekono-arch-ci bash -lc 'cd /workspace && makepkg --printsrcinfo > /tmp/.SRCINFO.generated && diff -u .SRCINFO /tmp/.SRCINFO.generated'
 
       - name: Run the one-command native install helper as root
         shell: bash

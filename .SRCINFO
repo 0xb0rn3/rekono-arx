@@ -29,12 +29,12 @@ pkgbase = rekono
 	optdepends = metasploit: exploitation framework integration
 	optdepends = zaproxy: web application security testing
 	optdepends = docker: import legacy Rekono 1.x Docker data only
+	options = !strip
 	backup = etc/rekono/config.yaml
 	backup = etc/rekono/nginx.conf
 	backup = etc/rekono/postgresql.conf
 	backup = etc/rekono/valkey.conf
 	backup = etc/rekono/rekono.conf
-	options = !strip
 	source = rekono-upstream::git+https://github.com/pablosnt/rekono.git#commit=a6a4180236cc3ecd9a446906163aec304c3600d0
 	sha256sums = SKIP
 
