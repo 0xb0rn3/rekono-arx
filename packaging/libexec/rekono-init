@@ -45,4 +45,4 @@ if [ ! -s "$HOME_DIR/secret.env" ]; then
   chown rekono:rekono "$HOME_DIR/secret.env"
   chmod 0600 "$HOME_DIR/secret.env"
 fi
-chown -R rekono:rekono "$HOME_DIR" /var/cache/rekono /var/log/rekono
+chown rekono:rekono "$HOME_DIR" "$HOME_DIR/bin" "$HOME_DIR/nginx" "$HOME_DIR/valkey" "$HOME_DIR/postgresql" /var/cache/rekono /var/cache/rekono/uv /var/log/rekono
